@@ -35,9 +35,6 @@ create table order_log (
     log_date timestamp default current_timestamp
 );
 
-SELECT * FROM products p 
-SELECT * FROM order_items
-
 CREATE OR REPLACE FUNCTION calculate_order_total(p_order_id int)
 RETURNS NUMERIC AS $$
 DECLARE
@@ -91,3 +88,50 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION update_order_total_trigger()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        UPDATE orders
+        SET total_amount = calculate_order_total(OLD.order_id)
+        WHERE order_id = OLD.order_id;
+        RETURN OLD;
+    ELSE
+        UPDATE orders
+        SET total_amount = calculate_order_total(NEW.order_id)
+        WHERE order_id = NEW.order_id;
+        RETURN NEW;
+    END IF;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_update_order_total
+AFTER INSERT OR UPDATE OR DELETE ON order_items
+FOR EACH ROW
+EXECUTE FUNCTION update_order_total_trigger();
+
+CREATE OR REPLACE FUNCTION log_new_order_trigger()
+RETURNS TRIGGER AS $$
+BEGIN
+    INSERT INTO order_log (order_id, customer_id, action, log_date)
+    VALUES (NEW.order_id, NEW.customer_id, 'INSERT', NOW());
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_log_new_order
+AFTER INSERT ON orders
+FOR EACH ROW
+EXECUTE FUNCTION log_new_order_trigger();
+
+INSERT INTO customers (full_name, email) 
+VALUES ('Test Customer', 'test@gmail.com');
+INSERT INTO products (product_name, price, stock_quantity) 
+VALUES ('Test Product', 100, 10);
+CALL create_order(3);
+CALL add_product_to_order(2, 2, 10);
+SELECT * FROM orders;
+SELECT * FROM order_log;
+SELECT * FROM products;
+SELECT * FROM customers;
+SELECT * FROM order_items;
